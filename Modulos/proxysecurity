@@ -1,0 +1,55 @@
+#!/bin/bash
+clear
+CFG_FILE="/etc/ms-ssh-plus/proxy-security.conf"
+mkdir -p /etc/ms-ssh-plus /etc/MS-SSH-PLUS
+cp -f /bin/proxy-security.py /etc/MS-SSH-PLUS/proxy-security.py 2>/dev/null || true
+chmod +x /etc/MS-SSH-PLUS/proxy-security.py 2>/dev/null || true
+[ ! -f "$CFG_FILE" ] && echo "PORT=8080|TARGET_HOST=127.0.0.1|TARGET_PORT=22|STATUS=MS SSH-PLUS SECURITY" > "$CFG_FILE"
+
+IFS='|' read -r p_part h_part tp_part s_part < "$CFG_FILE"
+CUR_PORT="${p_part#PORT=}"
+CUR_HOST="${h_part#TARGET_HOST=}"
+CUR_TPORT="${tp_part#TARGET_PORT=}"
+CUR_STATUS="${s_part#STATUS=}"
+
+start_proxy() {
+    pkill -f "proxy-security.py" >/dev/null 2>&1
+    nohup python3 /etc/MS-SSH-PLUS/proxy-security.py "$CUR_PORT" "$CUR_HOST" "$CUR_TPORT" "$CUR_STATUS" >/var/log/ms-proxy-security.log 2>&1 &
+    sleep 1
+    echo -e "\033[1;32mProxy - SECURITY iniciado na porta $CUR_PORT!\033[0m"
+}
+
+echo -e "\033[1;36m==========================================\033[0m"
+echo -e "\033[1;37m       MS SSH-PLUS - PROXY - SECURITY     \033[0m"
+echo -e "\033[1;36m==========================================\033[0m"
+if pgrep -f "proxy-security.py" >/dev/null 2>&1; then
+    echo -e "Status : \033[1;32mATIVO\033[0m (Porta: $CUR_PORT -> $CUR_HOST:$CUR_TPORT)"
+else
+    echo -e "Status : \033[1;31mPARADO\033[0m (Porta: $CUR_PORT -> $CUR_HOST:$CUR_TPORT)"
+fi
+echo ""
+echo "[1] Iniciar / Reiniciar Proxy - SECURITY"
+echo "[2] Parar Proxy - SECURITY"
+echo "[3] Configurar Porta, Destino e Banner"
+echo "[0] Voltar"
+echo ""
+read -p "Escolha uma opcao: " opt
+
+case "$opt" in
+    1) start_proxy; sleep 2; exec proxysecurity ;;
+    2) pkill -f "proxy-security.py" >/dev/null 2>&1; echo "Parado."; sleep 1; exec proxysecurity ;;
+    3)
+        read -p "Porta de escuta [$CUR_PORT]: " nport
+        read -p "Host destino [$CUR_HOST]: " nhost
+        read -p "Porta destino [$CUR_TPORT]: " ntport
+        read -p "Texto de status HTTP [$CUR_STATUS]: " nstatus
+        CUR_PORT="${nport:-$CUR_PORT}"
+        CUR_HOST="${nhost:-$CUR_HOST}"
+        CUR_TPORT="${ntport:-$CUR_TPORT}"
+        CUR_STATUS="${nstatus:-$CUR_STATUS}"
+        echo "PORT=$CUR_PORT|TARGET_HOST=$CUR_HOST|TARGET_PORT=$CUR_TPORT|STATUS=$CUR_STATUS" > "$CFG_FILE"
+        start_proxy; sleep 2; exec proxysecurity
+        ;;
+    0) exit 0 ;;
+    *) exec proxysecurity ;;
+esac

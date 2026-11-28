@@ -1,0 +1,54 @@
+#!/bin/bash
+clear
+mkdir -p /etc/ms-ssh-plus /etc/MS-SSH-PLUS
+WS_CONF="/etc/ms-ssh-plus/ws-unificado.conf"
+[ ! -f "$WS_CONF" ] && echo "PORT=80|TARGET=22|BANNER=MS SSH-PLUS WS" > "$WS_CONF"
+IFS='|' read -r p_part t_part b_part < "$WS_CONF"
+WS_PORT="${p_part#PORT=}"
+WS_TARGET="${t_part#TARGET=}"
+WS_BANNER="${b_part#BANNER=}"
+
+echo -e "\033[1;36m====================================================\033[0m"
+echo -e "\033[1;37m       MS SSH-PLUS - WEBSOCKET / WS UNIFICADO       \033[0m"
+echo -e "\033[1;36m====================================================\033[0m"
+if pgrep -f "wsproxy.py|proxy-security.py" >/dev/null 2>&1; then
+    echo -e "Status : \033[1;32mATIVO\033[0m | Porta: \033[1;37m$WS_PORT\033[0m -> 127.0.0.1:$WS_TARGET"
+else
+    echo -e "Status : \033[1;31mPARADO\033[0m | Porta: \033[1;37m$WS_PORT\033[0m"
+fi
+echo ""
+echo "[1] Iniciar / Reiniciar WebSocket (WS)"
+echo "[2] Parar WebSocket (WS)"
+echo "[3] Alterar Porta / Destino / Banner"
+echo "[0] Voltar"
+echo ""
+read -p "Escolha uma opcao: " wop
+case "$wop" in
+    1)
+        pkill -f "wsproxy.py" >/dev/null 2>&1
+        screen -r -S 'ws' -X quit >/dev/null 2>&1 || true
+        if [ -f /etc/SSHPlus/wsproxy.py ]; then
+            screen -dmS ws python3 /etc/SSHPlus/wsproxy.py "$WS_PORT"
+        else
+            nohup python3 /etc/MS-SSH-PLUS/proxy-security.py "$WS_PORT" "127.0.0.1" "$WS_TARGET" "$WS_BANNER" >/var/log/ms-ws.log 2>&1 &
+        fi
+        sleep 1; echo "WebSocket / WS ativo na porta $WS_PORT!"; sleep 2; exec wsunificado
+        ;;
+    2)
+        pkill -f "wsproxy.py" >/dev/null 2>&1
+        screen -r -S 'ws' -X quit >/dev/null 2>&1 || true
+        echo "WebSocket / WS parado."; sleep 2; exec wsunificado
+        ;;
+    3)
+        read -p "Porta WebSocket [$WS_PORT]: " nwp
+        read -p "Porta destino local [$WS_TARGET]: " nwt
+        read -p "Banner HTTP [$WS_BANNER]: " nwb
+        WS_PORT="${nwp:-$WS_PORT}"
+        WS_TARGET="${nwt:-$WS_TARGET}"
+        WS_BANNER="${nwb:-$WS_BANNER}"
+        echo "PORT=$WS_PORT|TARGET=$WS_TARGET|BANNER=$WS_BANNER" > "$WS_CONF"
+        sleep 1; exec wsunificado
+        ;;
+    0) exit 0 ;;
+    *) exec wsunificado ;;
+esac

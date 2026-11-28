@@ -1,0 +1,48 @@
+#!/bin/bash
+clear
+PORT_FILE="/etc/ms-ssh-plus/checkuser.port"
+mkdir -p /etc/ms-ssh-plus /etc/MS-SSH-PLUS
+cp -f /bin/checkuser-api.py /etc/MS-SSH-PLUS/checkuser-api.py 2>/dev/null || true
+chmod +x /etc/MS-SSH-PLUS/checkuser-api.py 2>/dev/null || true
+[ ! -f "$PORT_FILE" ] && echo "5000" > "$PORT_FILE"
+CUR_PORT=$(cat "$PORT_FILE")
+
+echo -e "\033[1;36m====================================================\033[0m"
+echo -e "\033[1;37m       MS SSH-PLUS - CHECKUSER UNIVERSAL            \033[0m"
+echo -e "\033[1;36m====================================================\033[0m"
+if pgrep -f "checkuser-api.py" >/dev/null 2>&1; then
+    IP=$(curl -s ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
+    echo -e "Status : \033[1;32mATIVO\033[0m | Porta: \033[1;37m$CUR_PORT\033[0m"
+    echo -e "URL Base : \033[1;33mhttp://${IP}:${CUR_PORT}\033[0m"
+    echo -e "Rota     : \033[1;33mhttp://${IP}:${CUR_PORT}/checkUser\033[0m"
+else
+    echo -e "Status : \033[1;31mPARADO\033[0m | Porta: \033[1;37m$CUR_PORT\033[0m"
+fi
+echo ""
+echo "[1] Ativar / Reiniciar CheckUser Universal"
+echo "[2] Desativar CheckUser Universal"
+echo "[3] Alterar Porta"
+echo "[0] Voltar"
+echo ""
+read -p "Escolha uma opcao: " op
+case "$op" in
+    1)
+        pkill -f "checkuser-api.py" >/dev/null 2>&1
+        nohup python3 /etc/MS-SSH-PLUS/checkuser-api.py "$CUR_PORT" >/var/log/ms-checkuser.log 2>&1 &
+        sleep 1; echo "CheckUser Universal ativo na porta $CUR_PORT!"; sleep 2; exec checkuser
+        ;;
+    2)
+        pkill -f "checkuser-api.py" >/dev/null 2>&1
+        echo "CheckUser Universal parado."; sleep 2; exec checkuser
+        ;;
+    3)
+        read -p "Nova porta [$CUR_PORT]: " np
+        CUR_PORT="${np:-$CUR_PORT}"
+        echo "$CUR_PORT" > "$PORT_FILE"
+        pkill -f "checkuser-api.py" >/dev/null 2>&1
+        nohup python3 /etc/MS-SSH-PLUS/checkuser-api.py "$CUR_PORT" >/var/log/ms-checkuser.log 2>&1 &
+        sleep 2; exec checkuser
+        ;;
+    0) exit 0 ;;
+    *) exec checkuser ;;
+esac

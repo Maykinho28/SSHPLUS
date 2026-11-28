@@ -1,0 +1,119 @@
+#!/bin/bash
+clear
+XRAY_BIN="/usr/local/bin/xray"
+XRAY_CONF="/usr/local/etc/xray/config.json"
+UUID_FILE="/etc/ms-ssh-plus/xray_uuid.txt"
+DOMAIN_FILE="/etc/ms-ssh-plus/xray_domain.txt"
+mkdir -p /usr/local/etc/xray /etc/ms-ssh-plus
+
+apply_xray_tls_config() {
+    local port="$1"
+    local uuid="$2"
+    local path="$3"
+    local domain="$4"
+    local cert="/etc/letsencrypt/live/${domain}/fullchain.pem"
+    local key="/etc/letsencrypt/live/${domain}/privkey.pem"
+
+    if [ -f "$cert" ] && [ -f "$key" ]; then
+        cat > "$XRAY_CONF" <<JSONEOF
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [
+    {
+      "port": ${port},
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "${uuid}", "level": 0 } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "${domain}",
+          "certificates": [
+            {
+              "certificateFile": "${cert}",
+              "keyFile": "${key}"
+            }
+          ]
+        },
+        "wsSettings": { "path": "${path}" }
+      }
+    }
+  ],
+  "outbounds": [ { "protocol": "freedom", "settings": {} } ]
+}
+JSONEOF
+    else
+        cat > "$XRAY_CONF" <<JSONEOF
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [
+    {
+      "port": ${port},
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "${uuid}", "level": 0 } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": { "path": "${path}" }
+      }
+    }
+  ],
+  "outbounds": [ { "protocol": "freedom", "settings": {} } ]
+}
+JSONEOF
+    fi
+}
+
+echo -e "\033[1;36m==========================================\033[0m"
+echo -e "\033[1;37m       MS SSH-PLUS - XRAY MANAGER         \033[0m"
+echo -e "\033[1;36m==========================================\033[0m"
+echo "Dominio: $(cat "$DOMAIN_FILE" 2>/dev/null || echo 'Nao configurado')"
+echo ""
+echo "[1] Instalar XRay-core"
+echo "[2] Configurar Dominio + TLS/SNI (Porta 443)"
+echo "[3] Gerar novo UUID"
+echo "[4] Exibir dados de conexao"
+echo "[0] Voltar"
+echo ""
+read -p "Escolha uma opcao: " xopt
+
+case "$xopt" in
+    1)
+        bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+        [ ! -f "$UUID_FILE" ] && ("$XRAY_BIN" uuid 2>/dev/null || cat /proc/sys/kernel/random/uuid) > "$UUID_FILE"
+        systemctl enable xray >/dev/null 2>&1 || true
+        sleep 2; exec xraymanager
+        ;;
+    2)
+        read -p "Dominio apontado para a VPS: " dom
+        echo "$dom" > "$DOMAIN_FILE"
+        [ ! -f "$UUID_FILE" ] && ("$XRAY_BIN" uuid 2>/dev/null || cat /proc/sys/kernel/random/uuid) > "$UUID_FILE"
+        apply_xray_tls_config "443" "$(cat "$UUID_FILE")" "/xray-ws" "$dom"
+        systemctl restart xray >/dev/null 2>&1 || true
+        echo "Configurado para ${dom}:443"
+        sleep 2; exec xraymanager
+        ;;
+    3)
+        NEW_UUID=$("$XRAY_BIN" uuid 2>/dev/null || cat /proc/sys/kernel/random/uuid)
+        echo "$NEW_UUID" > "$UUID_FILE"
+        echo "Novo UUID: $NEW_UUID"
+        sleep 2; exec xraymanager
+        ;;
+    4)
+        DOM=$(cat "$DOMAIN_FILE" 2>/dev/null || echo "seudominio.com")
+        UUID=$(cat "$UUID_FILE" 2>/dev/null || echo "Nao gerado")
+        echo "Host/SNI : $DOM"
+        echo "Porta    : 443"
+        echo "UUID     : $UUID"
+        echo "Path     : /xray-ws"
+        read -p "Enter para voltar..." _
+        exec xraymanager
+        ;;
+    0) exit 0 ;;
+    *) exec xraymanager ;;
+esac
